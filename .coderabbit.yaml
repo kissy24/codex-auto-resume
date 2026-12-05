@@ -13,6 +13,8 @@ reviews:
     enabled: true
     allow_author_approval: false
     approve_on_skipped_review: false
+    # 全ファイルが除外された場合も、現コミットのリスク評価がなければ承認しない。
+    max_merge_risk: low
   path_instructions:
     - path: "**/*"
       instructions: |
