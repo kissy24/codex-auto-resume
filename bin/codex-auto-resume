@@ -110,7 +110,7 @@ def failed_turn(turn):
     return None
 
 
-def limits(call, bucket):
+def limits(call, bucket, *, show_choices=False):
     """Return selected ID, whether exhausted, and latest known reset in Unix seconds."""
     data = call("account/rateLimits/read", {"excludeResetCreditDetails": True})
     options = data.get("rateLimitsByLimitId") or {}
@@ -118,10 +118,17 @@ def limits(call, bucket):
         single = data.get("rateLimits") or {}
         if single.get("limitId"):
             options = {single["limitId"]: single}
+    if not options:
+        raise Attention("Codex から利用枠 ID を取得できませんでした")
     if bucket is None and len(options) == 1:
         bucket = next(iter(options))
     if not bucket or bucket not in options:
-        raise Attention("利用枠を特定できません。--bucket に対象の limit ID を指定してください")
+        if show_choices:
+            print("利用枠の候補 (ID / 名称):")
+            for limit_id, snapshot in sorted(options.items()):
+                print(limit_id, snapshot.get("limitName") or "—", sep=" / ")
+            raise Attention("--bucket に対象の ID を指定してください")
+        raise Attention("probe で利用枠の候補を確認し、--bucket に対象の ID を指定してください")
     snap = options[bucket]
     if snap.get("limitId") not in (None, bucket):
         raise Attention("利用枠 ID が一致しません")
@@ -380,7 +387,7 @@ def main():
             directory(call, sid)
             turn = failed_turn(latest(call, sid))
             print("上限停止ターン:", turn or "検知なし")
-            bucket, full, due = limits(call, args.bucket)
+            bucket, full, due = limits(call, args.bucket, show_choices=True)
         print("利用枠:", bucket, "制限中" if full else "利用可", "リセット予定 (Unix 秒):", due or "—")
     elif args.command == "watch":
         show(job.watch(args.bucket, args.new))

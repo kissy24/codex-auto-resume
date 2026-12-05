@@ -1,81 +1,84 @@
 # codex-auto-resume
 
-macOS で登録した Codex CLI の会話を監視し、最新ターンに利用上限エラーが記録され、対象枠が回復したとき、元の作業ディレクトリから同じ会話に一度だけ続きを依頼します。ログインユーザーの LaunchAgent が動くので、登録したターミナルは閉じられます。
+macOS の Codex CLI で利用上限に達した会話に、枠の回復後、一度だけ続きを依頼するツールです。登録用のターミナルを閉じても監視は続きます。
 
-**実機で確認できた範囲**（2026-11-23）　macOS 27.2.1、Python 3.9.6、Codex CLI 0.171.0、ChatGPT アカウント認証で、別プロセスから指定会話の最新ターンと利用枠を照会できました。確認した会話の8ターンはいずれも `completed` で、対象枠は `codex` でした。この版が自然な上限停止の失敗理由を履歴に残すかは未確認です。実アカウントでの回復後の送信、非対話実行時の承認の扱い、スリープ・再ログインをまたぐ動作も実地確認が残っています。
+**検証状況**　実アカウントで確認できたのは会話と利用枠の照会までです。登録から回復後の送信までは、実際の macOS と模擬 Codex で確認しました。実アカウントで自然に上限に達してから再開するまでの動作は未確認です。[検証記録](docs/design.md#検証記録)
 
-## 導入と登録
+## クイックスタート
 
-uv と、ChatGPT アカウントでログインした `codex` を用意し、このリポジトリのルートで実行します。uv が用意する Python 3.14 系を使用します。
+### 1. インストールする
+
+Mac にログインし、Git、Python 3.14 系（`python3.14`）、ChatGPT アカウントでログイン済みの `codex` を用意します。以下は zsh・bash 用です。
+
+<details>
+<summary>Python 3.14 を uv で用意する場合</summary>
 
 ```sh
-uv python install 3.14 --upgrade
+uv python install 3.14
+export PATH="$(uv python dir --bin):$PATH"
+```
+
+</details>
+
+```sh
+git clone https://github.com/kissy24/codex-auto-resume.git
+cd codex-auto-resume
 mkdir -p "$HOME/.local/bin"
 install -m 755 bin/codex-auto-resume "$HOME/.local/bin/codex-auto-resume"
-export PATH="$(uv python dir --bin):$HOME/.local/bin:$PATH"
-python3.14 --version
+export PATH="$HOME/.local/bin:$PATH"
+codex-auto-resume --help
 ```
 
-端末で起動すると、スクリプト先頭の `#!/usr/bin/env python3.14` が uv の実行ファイルディレクトリにある Python 3.14 を選びます。新しい端末でも同じ PATH を使えるように、必要に応じて上記の `export` をシェルの設定に追加してください。CLI の実行には Python の標準ライブラリを使います。`watch` は使った Python、スクリプト、Codex CLI の絶対パスを記録し、ユーザー単位の LaunchAgent を登録して終了します。
+すでに clone 済みなら、そのディレクトリで `mkdir` の行から実行します。別の端末でも使うには、使用した `export PATH=…` の行をシェルの設定に追加してください。
 
-登録中は記録された実行パスを維持してください。以前の Python で作成した予約を移行するには、新しい CLI で `cancel SESSION_ID` を実行し、`watch SESSION_ID --new` で登録し直します。`dispatching` の予約は処理の終了を待ちます。
+### 2. 会話を登録する
 
-以降は macOS の `launchd` が登録時・ログイン時と約60秒ごとに、記録した Python で `codex-auto-resume _tick SESSION_ID` を起動します。通常は1回確認して終了し、待機期限前ならローカルの状態を読むだけです。回復を確認すると、元の作業ディレクトリで `codex exec resume` を起動し、その終了結果を記録します。
+対象の Codex で `/status` を開き、セッション ID（UUID）をコピーします。ツールは元の作業ディレクトリで、同じ会話に次のメッセージを送ります。途中だったシェルコマンドの実行状態は復元できません。
 
-対象の対話型 Codex で `/status` を開き、セッション ID をコピーします。次の `SESSION_ID` はその UUID に置き換えてください。
+> 利用上限で中断した依頼について、現在の作業状況と実行済みの操作を確認し、元の依頼の範囲で未完了の作業を続けてください。
+
+インストールに使ったシェルで、`SESSION_ID` をコピーした ID に置き換えて実行します。上限に達する前でも登録できます。
 
 ```sh
-codex-auto-resume probe SESSION_ID
 codex-auto-resume watch SESSION_ID
-codex-auto-resume status SESSION_ID
-codex-auto-resume cancel SESSION_ID
 ```
 
-`probe` は読み取り専用です。自然に上限で止まった直後、次のターンを送る前に実行し、**上限停止ターンの ID** と対象の利用枠が表示されるかを確認できます。失敗が保存されない版では既存会話の停止を検知できません。代替方式の設計案はツールから会話を開始し、その App Server の実行中の通知を購読するものです。[設計書](docs/design.md)
+初回は `watching 次の上限停止を監視しています` と表示されます。これで登録は完了です。
 
-`watch` は上限停止の前後どちらでも登録できます。複数枠がある場合は、対象モデルの枠を確認して `watch SESSION_ID --bucket LIMIT_ID` と指定してください。`probe` にも同じ指定ができます。有効な予約への再登録は現在の状態を表示します。終端状態の結果を確認し、次の停止に備えるには `watch SESSION_ID --new` を使います。送信試行済みの同じ失敗ターンは再送しません。
+## 登録後の操作
 
-## 状態の読み方
-
-| status の表示 | 動作と確認先 |
+| したいこと | コマンド |
 | --- | --- |
-| `watching` | 約60秒ごとに最新ターンを確認します。通常終了や手動中断後も監視を続けます。 |
-| `waiting` | 失敗ターンを記録しました。対象枠・理由・現地時刻の次回確認予定を表示します。複数の窓を使い切った場合は最も遅い既知のリセットまで待ち、期限後に利用率と通常枠で実行可能かを再照会します。 |
-| `dispatching` | 登録時のディレクトリから UUID と固定メッセージを指定して再開を試行しています。`cancel` はこの状態を表示します。 |
-| `done` | 再開用 CLI が正常終了しました。依頼の進捗と承認の要否は元の会話で確認してください。 |
-| `cancelled` | 利用者が解除したか、新しいターンを観測しました。 |
-| `needs_attention` | 理由に応じてログイン状態・利用枠・作業ディレクトリ・会話履歴を確認してください。送信結果が不明なときは再送を止めます。LaunchAgent 登録失敗は `watch` で再試行できます。 |
+| 現在の状態や次回確認時刻を見る | `codex-auto-resume status SESSION_ID` |
+| 送信前の予約を取り消す | `codex-auto-resume cancel SESSION_ID` |
+| 予約終了後、次の停止に備えて再登録する | `codex-auto-resume watch SESSION_ID --new` |
 
-通信障害やリセット時刻不明の場合は1、2、4、8、最大15分間隔で照会します。ログイン中のスリープから復帰したとき、または次回ログインで監視が起動したときに、保存済みの期限を再評価します。自動送信の直前にも最新ターンを確認します。別の Codex からの手動送信がその最終確認と CLI 起動の間に入る競合は残ります。
+`watching` は監視中、`waiting` は利用枠の回復待ちです。`dispatching` は送信処理中なので終了を待ちます。`done` は再開用 CLI の正常終了を示します。作業の進捗と承認の要否は元の会話で確認してください。
 
-再開コマンドは `codex exec resume SESSION_ID PROMPT` です。既存設定を使い、プロジェクト信頼・サンドボックス・承認を変更するオプションは渡しません。シェルコマンドの途中状態は復元されません。支出上限・クレジット枯渇時は利用者の確認が必要です。
+## 再開しないとき
 
-## 記録とアンインストール
+### 上限に達したのに `watching` のまま
 
-状態・ロック・遷移ログは `~/Library/Application Support/codex-auto-resume/SESSION_ID/` に所有者限定で保存します。CLI の標準出力・標準エラーや会話本文は保存しません。セッション単位の plist は `~/Library/LaunchAgents/local.codex-auto-resume.SESSION_ID.plist` に配置し、終端状態で解除します。
+次のメッセージを送る前に `codex-auto-resume probe SESSION_ID` で最新ターンを確認します（読み取り専用）。停止前の「検知なし」は正常です。停止直後も「検知なし」なら、現在の会話履歴からその停止は検知できません。
 
-アンインストールするには、履歴ディレクトリの各 UUID に対して `codex-auto-resume cancel SESSION_ID` を実行してください。`dispatching` は元の会話と `status` で終了を確認してから、実行ファイルを削除します。
+### 利用枠が複数ある
 
-```sh
-rm "$HOME/.local/bin/codex-auto-resume"
-```
-
-履歴も削除したい場合は、Finder の「フォルダへ移動」で `~/Library/Application Support/codex-auto-resume/` を開き、不要なセッションのディレクトリを削除してください。
-
-## 開発と検証
-
-開発環境は uv で作成します。pytest とその依存バージョンは `uv.lock` に記録されています。
+`codex-auto-resume probe SESSION_ID` で候補を表示し、`LIMIT_ID` を対象の枠の ID に置き換えます。
 
 ```sh
-uv sync --locked
-uv run --locked pytest
+codex-auto-resume watch SESSION_ID --bucket LIMIT_ID
 ```
 
-`uv run --locked python -I scripts/check.py` は追跡ファイルの認証情報パターンとシェル経由の起動を検査し、pytest を実行します。pre-commit と GitHub Actions の macOS ジョブもこのコマンドを使います。pre-commit がインストール済みなら次を実行してください。
+枠の特定に失敗して `needs_attention` になった予約には `--new` を追加します。監視中の予約で枠を変更するには、先に `cancel` で解除してから `--new` で登録し直します。
 
-```sh
-pre-commit install
-pre-commit run --all-files
-```
+### 監視が終了した
 
-ログイン中の Mac では `uv run --locked python -I scripts/smoke-launchd.py` で、空の一時 HOME への配布、実際の LaunchAgent の登録・自動起動、模擬 Codex への一回送信、終端時と手動での解除を再現できます。macOS 27.2.1 と uv 管理の Python 3.14.9 でこの検証を実施しました。CI の Codex と launchctl はどちらも模擬実装です。
+`cancelled` は手動解除、または回復待ちに会話が進んだ場合です。`needs_attention` は `status` に理由が出ます。登録失敗なら `watch` で再試行し、送信結果が不明なら元の会話を確認します。同じ停止への送信は再試行しません。
+
+## アンインストール
+
+`~/Library/Application Support/codex-auto-resume/` にある各セッション ID の予約を `cancel` で解除し、`dispatching` の処理があれば終了を待ちます。その後、`~/.local/bin/codex-auto-resume` を削除します。履歴も不要なら上記の履歴ディレクトリを削除できます。
+
+## 開発
+
+リポジトリのルートで `uv run --locked python -I scripts/check.py` を実行すると、静的検査とテストが走ります。ログイン中の Mac では `uv run --locked python -I scripts/smoke-launchd.py` で LaunchAgent と模擬 Codex による送信を検証できます。[設計と運用](docs/design.md)

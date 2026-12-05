@@ -80,6 +80,25 @@ class TestReservation:
             path.write_text(json.dumps(value))
         return value
 
+    def test_probe_and_register_with_multiple_buckets(self):
+        self.configure(turns=[SUCCESS], limits=dict(rateLimitsByLimitId={
+            "general": dict(primary=dict(usedPercent=0)),
+            "special": dict(limitName="Special", primary=dict(usedPercent=0)),
+        }, ordinaryUsageAllowed=True))
+        probe = self.command("probe", check=False)
+        assert probe.returncode != 0
+        assert "上限停止ターン: 検知なし" in probe.stdout
+        assert "general / —" in probe.stdout and "special / Special" in probe.stdout
+        assert not self.job.exists()
+        assert "利用枠: special 利用可" in self.command("probe", "--bucket", "special").stdout
+        assert self.command("watch").stdout.startswith("watching 次の上限停止を監視しています")
+        self.configure(turns=[FAILED])
+        self.command("_tick")
+        assert self.command("status").stdout.startswith("needs_attention")
+        self.command("watch", "--new", "--bucket", "special")
+        self.command("_tick")
+        assert self.command("status").stdout.startswith("done")
+
     def test_resume_once_in_original_directory(self):
         self.command("watch")
         config = plistlib.loads(self.plist.read_bytes())
