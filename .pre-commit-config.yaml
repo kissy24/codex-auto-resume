@@ -2,7 +2,7 @@ repos:
   - repo: local
     hooks:
       - id: security-and-tests
-        name: Check credentials, subprocess usage and reservation behavior
+        name: Check credentials, subprocess usage and resume behavior
         entry: uv run --locked python -I scripts/check.py
         language: system
         pass_filenames: false
