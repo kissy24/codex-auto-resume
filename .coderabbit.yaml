@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ja-JP
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+  review_progress: true
+  commit_status: true
+  fail_commit_status: true
+  auto_approvals:
+    enabled: true
+    allow_author_approval: false
+    approve_on_skipped_review: false
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        バグ、既存動作の回帰、セキュリティ上の問題を優先し、発生条件と利用者への影響を示してください。
+        意図しない課金や権限昇格、認証情報・会話内容の漏えいを確認してください。
+        Codex CLI と App Server の引数、RPC、応答形式との互換性、および失敗時の動作を確認してください。
+        指摘した回帰を検出できるテストがあるかを確認してください。
+        KISS と YAGNI を重視し、現在の要件に不要な機構や依存関係の追加は提案しないでください。
