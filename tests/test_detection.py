@@ -5,48 +5,53 @@ import pytest
 
 CLI = Path(__file__).resolve().parents[1] / "bin/codex-auto-resume"
 app = runpy.run_path(str(CLI))
-Attention = app["Attention"]
-
-
-def response(snap, allowed=True, **extras):
-    data = dict(rateLimitsByLimitId={"codex": snap}, ordinaryUsageAllowed=allowed, **extras)
-    return lambda method, params: data
+FAILED = {"id": "turn", "status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}}
 
 
 def test_only_structured_quota_failure():
-    failed = dict(id="turn", status="failed", error={"codexErrorInfo": "usageLimitExceeded"})
-    assert app["failed_turn"](failed) == "turn"
-    for turn in [{}, {**failed, "status": "completed"}, {**failed, "status": "interrupted"},
-                 {**failed, "error": {"message": "usageLimitExceeded"}}]:
-        assert app["failed_turn"](turn) is None
+    def detect(turn):
+        return app["latest_failure"](lambda *_: {"data": [turn]}, "sid")
+
+    assert detect(FAILED) == "turn"
+    for status in ("completed", "interrupted", "inProgress"):
+        assert detect({**FAILED, "status": status}) is None
+    for error in (None, {"message": "usageLimitExceeded"}, {"codexErrorInfo": "rateLimitExceeded"}):
+        assert detect({**FAILED, "error": error}) is None
+    with pytest.raises(app["MonitorError"]):
+        detect({**FAILED, "id": ""})
 
 
-def test_both_windows_and_unknown_reset():
-    snap = dict(primary=dict(usedPercent=100, resetsAt=200),
-                secondary=dict(usedPercent=101, resetsAt=400))
-    assert app["limits"](response(snap), None) == ("codex", True, 400)
+def limits(snap, allowed=True, bucket=None, **extra):
+    data = {"rateLimitsByLimitId": {"codex": snap}, "ordinaryUsageAllowed": allowed, **extra}
+    return app["limits"](lambda *_: data, bucket)
+
+
+def test_exhausted_windows():
+    snap = dict(primary=dict(usedPercent=100, resetsAt=200), secondary=dict(usedPercent=100, resetsAt=400))
+    assert limits(snap) == ("codex", 400)
     del snap["secondary"]["resetsAt"]
-    assert app["limits"](response(snap), None) == ("codex", True, 200)
+    assert limits(snap) == ("codex", 200)
     snap["primary"]["usedPercent"] = 0
-    assert app["limits"](response(snap), None) == ("codex", True, 0)
+    assert limits(snap) == ("codex", 0)
 
 
-def test_ordinary_usage_and_cost_controls():
+def test_included_usage_only():
     snap = dict(primary=dict(usedPercent=0))
-    assert app["limits"](response(snap), None) == ("codex", False, 0)
-    assert app["limits"](response(snap, False), None)[1]
-    for call in [response(snap, None), response({**snap, "spendControlReached": True}),
-                 response({**snap, "rateLimitReachedType": "workspace_member_credits_depleted"}),
-                 response({}), response(dict(primary={})), response(dict(limitId="other"))]:
-        with pytest.raises(Attention):
-            app["limits"](call, None)
+    assert limits(snap) == ("codex", None)
+    assert limits(snap, False) == ("codex", 0)
+    assert limits({**snap, "rateLimitReachedType": "rate_limit_reached"}) == ("codex", 0)
+    for changes in (dict(spendControlReached=True), dict(individualLimit={"remainingPercent": 0}),
+                    dict(rateLimitReachedType="workspace_member_credits_depleted"),
+                    dict(primary=None), dict(primary={"usedPercent": False}), dict(limitId="other")):
+        with pytest.raises(app["MonitorError"]):
+            limits({**snap, **changes})
+    with pytest.raises(app["MonitorError"]):
+        limits(snap, None)
 
 
-def test_ambiguous_or_missing_bucket():
-    snap = dict(primary=dict(usedPercent=0))
-    call = lambda *_: dict(rateLimitsByLimitId={"codex": snap, "other": snap},
-                           ordinaryUsageAllowed=True)
-    for name in [None, "missing"]:
-        with pytest.raises(Attention):
-            app["limits"](call, name)
-    assert app["limits"](call, "other")[0] == "other"
+def test_multiple_buckets_require_selection():
+    buckets = {key: {"primary": {"usedPercent": 0}} for key in ("codex", "other")}
+    for name in (None, "missing"):
+        with pytest.raises(app["MonitorError"], match="--bucket"):
+            limits({}, bucket=name, rateLimitsByLimitId=buckets)
+    assert limits({}, bucket="other", rateLimitsByLimitId=buckets) == ("other", None)
