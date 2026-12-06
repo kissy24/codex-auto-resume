@@ -6,9 +6,22 @@ Codex CLI が利用上限で止まったら、通常の利用枠が回復する�
 
 macOS、PATH 上の `python3.14`、ChatGPT アカウントでログイン済みの `codex` を用意します。実行時に使う Python パッケージは標準ライブラリだけです。旧版から更新する場合は、上書き前に旧版の `codex-auto-resume cancel SESSION_ID` で各予約を解除してください。`dispatching` の場合は旧版の `status SESSION_ID` で送信終了を確認してから更新します。
 
+初めて導入する場合は、リポジトリを取得してそのディレクトリに移動します。
+
 ```sh
 git clone https://github.com/kissy24/codex-auto-resume.git
 cd codex-auto-resume
+```
+
+すでに clone 済みの場合は、旧版の予約を解除した後、既存の clone 内で次を実行します。切り替えや更新が失敗した場合は、ローカルの変更を確認して更新を完了してからインストールしてください。
+
+```sh
+git switch main && git pull --ff-only origin main
+```
+
+どちらの場合も、更新したリポジトリのルートから実行ファイルを配置します。
+
+```sh
 mkdir -p "$HOME/.local/bin"
 install -m 755 bin/codex-auto-resume "$HOME/.local/bin/codex-auto-resume"
 export PATH="$HOME/.local/bin:$PATH"
