@@ -1,0 +1,7 @@
+# PR のレビューとマージ
+
+変更は `main` 宛ての PR で提出します。CodeRabbit の自動レビューが始まらない場合は、PR に `@coderabbitai review` とコメントしてください。無料 OSS 枠では、スターが10未満の公開リポジトリで手動起動が必要です。[CodeRabbit のプランと制限](https://docs.coderabbit.ai/management/plans)
+
+1. GitHub Actions の `test` と CodeRabbit のチェックが完了するまで待ちます。CodeRabbit のチェックはレビューの進捗を示し、スキップやレート制限でも成功する場合があります。
+2. 指摘を確認し、必要な修正を push します。最新の差分のレビューとスレッドの解決を確認し、PR の **Reviews** 欄で承認者と判定を確認します。作成者が自分の PR に承認を指示するコマンドは無効です。
+3. 自動マージしたい PR だけ、GitHub のマージ欄で **Enable auto-merge** と **Squash and merge** を選びます。条件をすでに満たす PR では通常の Squash merge が可能です。
