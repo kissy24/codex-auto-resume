@@ -43,8 +43,8 @@ def script(project, *steps):
     (project.parent / "steps").write_text(json.dumps([ACCOUNT, read, *steps]))
 
 
-def cli():
-    return subprocess.run([CLI, SID], input="private piped text", text=True, capture_output=True, timeout=10)
+def cli(*options):
+    return subprocess.run([CLI, SID, *options], input="private piped text", text=True, capture_output=True, timeout=10)
 
 
 @pytest.mark.parametrize("exit_code", [0, 17])
@@ -67,9 +67,25 @@ def test_monitor_until_stop_and_recheck_each_deadline(project, monkeypatch):
     clock = SimpleNamespace(time=lambda: 100 + sum(sleeps), sleep=sleeps.append)
     monkeypatch.setitem(app["monitor"].__globals__, "time", clock)
     assert app["monitor"](str(project.parent / "codex"), SID, None) == 0
-    assert sleeps == [60, 90, 60]
+    assert sleeps == [60, 60, 30, 60]
     assert len((project.parent / "sent").read_text().splitlines()) == 1
     assert json.loads((project.parent / "steps").read_text()) == []
+
+
+def test_wake_after_reset_skips_remaining_wait(monkeypatch):
+    readings = iter([100, 100, 4000])
+    sleeps = []
+    clock = SimpleNamespace(time=lambda: next(readings), sleep=sleeps.append)
+    monkeypatch.setitem(app["wait_for_reset"].__globals__, "time", clock)
+    app["wait_for_reset"](3700)
+    assert sleeps == [60]
+
+
+def test_non_git_resume_is_opt_in(project):
+    script(project, turn(), ACCOUNT, quota(), turn())
+    assert cli("--skip-git-repo-check").returncode == 0
+    assert json.loads((project.parent / "sent").read_text()) == [
+        str(project), "exec", "resume", "--skip-git-repo-check", SID, app["PROMPT"], ""]
 
 
 @pytest.mark.parametrize("next_turn", [{"status": "inProgress", "id": "manual"},
