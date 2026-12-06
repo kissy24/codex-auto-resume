@@ -4,7 +4,9 @@ Codex CLI が利用上限で止まったら、通常の利用枠が回復する�
 
 ## 導入
 
-macOS、PATH 上の `python3.14`、ChatGPT アカウントでログイン済みの `codex` を用意します。実行時に使う Python パッケージは標準ライブラリだけです。旧版から更新する場合は、上書き前に旧版の `codex-auto-resume cancel SESSION_ID` で各予約を解除してください。`dispatching` の場合は旧版の `status SESSION_ID` で送信終了を確認してから更新します。
+macOS、PATH 上の `python3.14`、ChatGPT アカウントでログイン済みの `codex` を用意します。実行時に使う Python パッケージは標準ライブラリだけです。
+
+旧版から更新する場合は、`~/Library/Application Support/codex-auto-resume/` 直下のディレクトリ名で各予約の UUID を確認できます。実行ファイルを上書きする前に、その UUID を `SESSION_ID` に指定して旧版の `codex-auto-resume cancel SESSION_ID` で予約を解除してください。`dispatching` の場合は、旧版の `codex-auto-resume status SESSION_ID` で送信終了を確認してから更新します。
 
 初めて導入する場合は、リポジトリを取得してそのディレクトリに移動します。
 
